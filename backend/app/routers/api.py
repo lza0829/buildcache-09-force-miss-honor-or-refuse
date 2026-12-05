@@ -1,6 +1,6 @@
 from __future__ import annotations
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from app.services import build as S
 
 router = APIRouter()
@@ -17,6 +17,14 @@ class HitIn(BaseModel):
     键摘要: str
     强制未命中: bool = False
 
+    @field_validator("强制未命中", mode="before")
+    @classmethod
+    def _parse_force_miss(cls, v):
+        # 接口主参数名就是「强制未命中」；兼容页面/脚本传来的中文是/否与字符串布尔。
+        if isinstance(v, str):
+            return v.strip() in ("是", "true", "True", "TRUE", "1", "yes", "Yes", "on")
+        return bool(v)
+
 
 class InvalidateIn(BaseModel):
     工程ID: int = 1
@@ -29,6 +37,11 @@ class PolicyIn(BaseModel):
     TTL分钟: int | None = None
     自动作废: str | None = None
     冻结: str | None = None
+    # 策钉页新放的「强未命中听法」：canonical 名 + 若干兼容别名
+    强未命中听法: str | None = None
+    强未命中处置: str | None = None
+    强制未命中听法: str | None = None
+    force_mode: str | None = None
 
 
 class HalfStartIn(BaseModel):
@@ -98,12 +111,27 @@ def policy_get():
 
 @router.post("/策钉页")
 def policy_set(body: PolicyIn):
-    return S.set_policy(
-        max_entries=body.上限条数,
-        ttl_min=body.TTL分钟,
-        auto_invalidate=body.自动作废,
-        freeze=body.冻结,
-    )  # keys map inside service
+    mode_raw = (
+        body.强未命中听法
+        or body.强未命中处置
+        or body.强制未命中听法
+        or body.force_mode
+    )
+    if mode_raw is not None and S.normalize_force_mode(mode_raw) is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"未知强未命中听法档位：{mode_raw}（仅支持「贯彻重落」或「拒绝强制」）",
+        )
+    try:
+        return S.set_policy(
+            max_entries=body.上限条数,
+            ttl_min=body.TTL分钟,
+            auto_invalidate=body.自动作废,
+            freeze=body.冻结,
+            force_mode=mode_raw,
+        )  # keys map inside service
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/命中判")

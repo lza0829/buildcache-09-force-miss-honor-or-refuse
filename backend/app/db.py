@@ -55,6 +55,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
           kind TEXT NOT NULL,
           state TEXT NOT NULL,
           cache_hit TEXT NOT NULL DEFAULT '否',
+          note TEXT NOT NULL DEFAULT '',
           at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS cache_entries (
@@ -81,7 +82,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
           max_entries INTEGER NOT NULL,
           ttl_min INTEGER NOT NULL,
           auto_invalidate TEXT NOT NULL DEFAULT '是',
-          freeze TEXT NOT NULL DEFAULT '否'
+          freeze TEXT NOT NULL DEFAULT '否',
+          force_mode TEXT NOT NULL DEFAULT '贯彻重落'
         );
         CREATE TABLE IF NOT EXISTS inflight (
           id INTEGER PRIMARY KEY,
@@ -108,3 +110,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    _ensure_column(conn, "policy", "force_mode", "TEXT NOT NULL DEFAULT '贯彻重落'")
+    _ensure_column(conn, "jobs", "note", "TEXT NOT NULL DEFAULT ''")
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
